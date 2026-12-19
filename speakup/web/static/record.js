@@ -19,6 +19,8 @@
     level: document.getElementById("level"),
     error: document.getElementById("rec-error"),
     camera: document.getElementById("camera"),
+    backup: document.getElementById("rec-backup"),
+    download: document.getElementById("rec-download"),
   };
 
   let stream = null;
@@ -29,6 +31,7 @@
   let audioCtx = null;
   let rafId = null;
   let state = "idle";
+  let recording = null;   // finished audio, kept until the server has it
 
   function setState(next) {
     state = next;
@@ -59,7 +62,11 @@
       credentials: "same-origin",
     }).then(async (res) => {
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "The server couldn't save that. Please try again.");
+      if (!res.ok) {
+        const err = new Error(data.error || "The server couldn't save that. Please try again.");
+        err.status = res.status;
+        throw err;
+      }
       return data;
     });
   }
@@ -160,7 +167,7 @@
     recorder = new MediaRecorder(audioOnly, mimeType ? { mimeType: mimeType } : undefined);
     chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    recorder.onstop = upload;
+    recorder.onstop = onRecorded;
     recorder.start(1000);
 
     startedAt = Date.now();
@@ -174,30 +181,53 @@
   }
 
   function finish() {
+    if (recording) { upload(); return; }   // a previous upload failed
     if (!recorder || recorder.state === "inactive") return;
     if (tick) clearInterval(tick);
     el.stop.disabled = true;
-    el.stop.textContent = "Uploading…";
-    el.abandon.hidden = true;
     recorder.stop();
   }
 
-  async function upload() {
+  function onRecorded() {
     const duration = (Date.now() - startedAt) / 1000;
     const type = recorder.mimeType || "audio/webm";
     stopDevices();
-    const blob = new Blob(chunks, { type: type });
     const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
+    recording = { blob: new Blob(chunks, { type: type }), name: "recording." + ext, duration: duration };
+    upload();
+  }
+
+  async function upload() {
+    el.error.hidden = true;
+    el.backup.hidden = true;
+    el.stop.disabled = true;
+    el.stop.textContent = "Uploading…";
+    el.abandon.hidden = true;
     const form = new FormData();
-    form.append("audio", blob, "recording." + ext);
-    form.append("duration", duration.toFixed(1));
+    form.append("audio", recording.blob, recording.name);
+    form.append("duration", recording.duration.toFixed(1));
     try {
       const data = await post(root.dataset.uploadUrl, form);
       state = "done";
       window.location.assign(data.redirect);
     } catch (err) {
-      showError(err.message);
-      el.stop.textContent = "⏹ Finish & get feedback";
+      if (err.status === 409) {
+        // An earlier attempt did reach the server; show its progress.
+        state = "done";
+        window.location.assign(root.dataset.processingUrl);
+        return;
+      }
+      showError(err.status ? err.message
+        : "We couldn't reach SpeakUp. Check that it's still running, then try again.");
+      if (!el.download.href.startsWith("blob:")) {
+        el.download.href = URL.createObjectURL(recording.blob);
+        el.download.download = recording.name;
+      }
+      el.backup.hidden = false;
+      el.note.textContent = "Recording finished — not uploaded yet";
+      el.stop.textContent = "⬆️ Try upload again";
+      el.stop.disabled = false;
+      el.abandon.hidden = false;
     }
   }
 

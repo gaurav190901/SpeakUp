@@ -4,7 +4,7 @@ speakup/services/dashboard_mapper.py
 Pure-Python data mapper: converts raw ProgressService output into
 display-ready dicts consumed by DashboardPage widgets.
 
-No Qt, no DB, no file I/O — safe to unit-test without any GUI setup.
+No DB, no file I/O — safe to unit-test.
 """
 
 from __future__ import annotations

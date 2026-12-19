@@ -1,15 +1,15 @@
 """
 General-purpose helpers for SpeakUp.
 
-Functions here are pure utilities with no dependencies on PySide6 or
-the database layer, so they can be imported freely throughout the app
+Functions here are pure utilities with no dependencies on the
+database layer, so they can be imported freely throughout the app
 and in tests without side effects.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone, tzinfo
 
 
 # ---------------------------------------------------------------------------
@@ -57,15 +57,36 @@ def format_minutes(seconds: int | float | None, decimal: bool = False) -> str:
     return f"{int(minutes)} min"
 
 
+def _local_tz() -> tzinfo | None:
+    """The computer's time zone (None means "system local" to astimezone)."""
+    return None
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_local(dt: datetime) -> datetime:
+    """Convert a stored timestamp to local time. Naive values are UTC."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(_local_tz())
+
+
+def local_today() -> date:
+    """Today's date where the user is — the day streaks and goals count by."""
+    return to_local(_utc_now()).date()
+
+
 def format_datetime(dt: datetime | None, fmt: str = "%d %b %Y, %H:%M") -> str:
     """
-    Format a datetime for display.
+    Format a stored (UTC) datetime for display in local time.
 
     Returns ``'—'`` when *dt* is None.
     """
     if dt is None:
         return "—"
-    return dt.strftime(fmt)
+    return to_local(dt).strftime(fmt)
 
 
 def relative_time(dt: datetime | None) -> str:
@@ -172,28 +193,3 @@ def word_count(text: str | None) -> int:
     if not text:
         return 0
     return len(text.split())
-
-
-# ---------------------------------------------------------------------------
-# Colour utilities (for dynamic UI colouring based on score)
-# ---------------------------------------------------------------------------
-
-def score_colour(score: float | None) -> str:
-    """
-    Return a hex colour string appropriate for the given 0–100 score.
-
-    Uses the Settings theme palette:
-        ≥ 85 → success green
-        ≥ 55 → warning amber
-        < 55 → danger red
-        None → muted grey
-    """
-    from speakup.config.settings import settings  # lazy import
-
-    if score is None:
-        return settings.COLOR_TEXT_MUTED
-    if score >= 85:
-        return settings.COLOR_SUCCESS
-    if score >= 55:
-        return settings.COLOR_WARNING
-    return settings.COLOR_DANGER

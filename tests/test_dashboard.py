@@ -18,22 +18,13 @@ Covers:
     11. DashboardDataMapper — map_chart_series
     12. DashboardDataMapper — map_recent_sessions
     13. Empty-state handling (no sessions, no analysis)
-    14. MainWindow — view_session_from_dashboard handler exists
-    15. DashboardPage — instantiation, view_session signal, refresh()
 """
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone, timedelta
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-_app = QApplication.instance() or QApplication([])
 
 from speakup.database.repository import (  # noqa: E402
     AnalysisResultRepository,
@@ -739,128 +730,3 @@ class TestEmptyStateHandling:
         svc = ProgressService()
         result = svc.get_improvement_delta(user_id=1)
         assert isinstance(result, dict)
-
-
-# ===========================================================================
-# 14. MainWindow — view_session_from_dashboard handler
-# ===========================================================================
-
-class TestMainWindowDashboard:
-
-    def test_on_view_session_handler_exists(self):
-        from speakup.ui.main_window import MainWindow
-        win = MainWindow(user_name="Test")
-        assert hasattr(win, "_on_view_session_from_dashboard")
-        assert callable(win._on_view_session_from_dashboard)
-
-    def test_dashboard_page_has_view_session_signal(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert hasattr(page, "view_session")
-
-    def test_dashboard_page_at_index_0(self):
-        from speakup.ui.main_window import MainWindow, PAGE_DASHBOARD
-        win = MainWindow(user_name="Test")
-        assert PAGE_DASHBOARD == 0
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        assert isinstance(win._stack.widget(0), DashboardPage)
-
-
-# ===========================================================================
-# 15. DashboardPage — instantiation and refresh
-# ===========================================================================
-
-class TestDashboardPageUI:
-
-    def test_dashboard_instantiates_without_error(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert page is not None
-
-    def test_dashboard_has_six_stat_cards(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert len(page._stat_cards) == 6
-
-    def test_dashboard_has_six_charts(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert len(page._charts) == 6
-
-    def test_refresh_does_not_raise(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        page.refresh()   # must not throw
-
-    def test_view_session_signal_emitted(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        fired = []
-        page.view_session.connect(lambda sid: fired.append(sid))
-        # Simulate a row click with a stub row
-        page._current_view_row = {
-            "session_id": 42, "word": "Test", "category": "Business",
-            "difficulty": "medium", "overall_score": 75.0, "confidence_score": 70.0,
-            "fluency_score": 68.0, "vocabulary_score": 78.0, "grammar_score": 72.0,
-            "filler_word_count": 3, "words_per_minute": 115.0, "pause_count": 2,
-            "feedback": "", "duration_seconds": 80, "transcript": "",
-        }
-        page.view_session.emit(42)
-        assert 42 in fired
-
-    def test_filter_buttons_exist(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert "7d"  in page._filter_btns
-        assert "30d" in page._filter_btns
-        assert "90d" in page._filter_btns
-        assert "all" in page._filter_btns
-
-
-# ===========================================================================
-# 16. DashboardPage — welcome hero and empty state
-# ===========================================================================
-
-class TestDashboardWelcome:
-
-    def test_greeting_uses_first_name(self, engine):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage(user_name="Asha Kumar")
-        assert "Asha" in page._greeting()
-        assert "Kumar" not in page._greeting()
-
-    def test_greeting_without_name(self, engine):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        assert page._greeting().startswith("Good ")
-
-    def test_hero_text_for_new_and_returning_user(self, engine):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage(user_name="Asha")
-        page._update_hero(0)
-        assert "first session" in page._hero_button.text()
-        page._update_hero(3)
-        assert "3 times" in page._hero_subtitle.text()
-        page._update_hero(1)
-        assert "1 time " in page._hero_subtitle.text()
-
-    def test_hero_button_emits_start_practice(self, engine):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        fired = []
-        page.start_practice_requested.connect(lambda: fired.append(True))
-        page._hero_button.click()
-        assert fired == [True]
-
-    def test_empty_state_replaces_charts_without_data(self, engine):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        page = DashboardPage()
-        page._load_charts()
-        assert page._charts_section.isHidden()
-        assert not page._charts_empty.isHidden()
-
-    def test_main_window_hero_navigates_to_practice(self, engine):
-        from speakup.ui.main_window import MainWindow, PAGE_PRACTICE
-        win = MainWindow(user_name="Test")
-        win._dashboard_page._hero_button.click()
-        assert win._stack.currentIndex() == PAGE_PRACTICE

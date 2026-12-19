@@ -1,11 +1,11 @@
-"""Shared start-up routine for the desktop and web apps."""
+"""Database start-up routine."""
 
 from __future__ import annotations
 
 import logging
 
 from speakup.config.settings import settings
-from speakup.database.connection import init_db, migrate_legacy_database
+from speakup.database.connection import init_db
 
 logger = logging.getLogger(__name__)
 
@@ -14,8 +14,7 @@ def bootstrap_database() -> None:
     """Initialise the database and make sure the topic pool is up to date.
 
     1. Create all tables (idempotent — safe to call on every launch).
-    2. Move a legacy database into the per-user data folder (packaged app).
-    3. Seed topics into an empty database, or refresh the bundled wording.
+    2. Seed topics into an empty database, or refresh the bundled wording.
     """
     from speakup.services.word_service import WordService  # noqa: PLC0415
 
@@ -23,10 +22,6 @@ def bootstrap_database() -> None:
     settings.ensure_directories()
 
     try:
-        if settings.IS_FROZEN and settings.DATABASE_PATH is not None:
-            migrate_legacy_database(
-                settings.DATABASE_PATH, settings.LEGACY_DATABASE_PATHS
-            )
         init_db(seed_default_user=False)
         logger.info("Database initialised successfully.")
     except Exception as exc:

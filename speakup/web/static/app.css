@@ -1,4 +1,4 @@
-/* SpeakUp web — single stylesheet. Dark theme matching the desktop app. */
+/* SpeakUp web — single stylesheet. Dark theme. */
 :root {
   --bg: #0F1117;
   --bg-card: #1A1D27;
@@ -302,6 +302,10 @@ body.landing { min-height: 100vh; display: grid; place-items: center; padding: 2
 .setting select { width: 260px; flex: none; }
 .setting .value { color: var(--text-2); text-align: right; max-width: 50%; }
 .settings form .btn { margin-top: 12px; }
+.setting form .btn { margin-top: 0; white-space: nowrap; }
+.setting form, .setting .actions { flex: none; }
+.danger-form { display: flex; align-items: center; gap: 8px; }
+.danger-form input[type="text"] { width: 130px; }
 
 /* ── Error page ──────────────────────────────────────────────────────── */
 .error-page { max-width: 440px; text-align: center; display: grid; gap: 12px; justify-items: center; padding: 40px; }

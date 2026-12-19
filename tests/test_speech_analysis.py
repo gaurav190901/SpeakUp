@@ -19,25 +19,13 @@ Covers:
     12. AnalysisService — full pipeline (with DB persistence)
     13. AnalysisService — duplicate persistence (upsert guard)
     14. AnalysisService — empty transcript edge case
-    15. AnalysisWorker — signal emission (run() called directly, no thread)
-    16. TranscriptionResultPage — show_analysis() populates the card
 """
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import pytest
-
-# ---------------------------------------------------------------------------
-# Qt bootstrap (needed for QObject / Signal tests)
-# ---------------------------------------------------------------------------
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-_app = QApplication.instance() or QApplication([])
 
 # ---------------------------------------------------------------------------
 # Project imports
@@ -58,7 +46,6 @@ from speakup.services.analysis.schemas    import (   # noqa: E402
     FeedbackBundle, OverallScore, ScoreBreakdown,
 )
 from speakup.services.analysis_service import AnalysisService   # noqa: E402
-from speakup.services.analysis_worker  import AnalysisWorker    # noqa: E402
 from tests.conftest import make_user, make_word, make_session   # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -876,133 +863,3 @@ class TestEmptyTranscriptEdgeCase:
             session_id=ps.id, transcript="", duration_seconds=60
         )
         assert result.get("words_per_minute", 0) == 0.0
-
-
-# ===========================================================================
-# 15. AnalysisWorker — signal emission (synchronous run() call)
-# ===========================================================================
-
-class TestAnalysisWorker:
-
-    def test_run_emits_analysis_ready_on_success(self, db_session):
-        from speakup.database.repository import PracticeSessionRepository
-        user = make_user(db_session, "WorkerUser1")
-        word = make_word(db_session, "WorkerWord1")
-        ps = PracticeSessionRepository(db_session).create(user.id, word.id)
-        PracticeSessionRepository(db_session).complete_session(ps.id, 75)
-        db_session.commit()
-
-        worker = AnalysisWorker(
-            session_id=ps.id,
-            transcript=GOOD_TRANSCRIPT,
-            duration_seconds=75,
-        )
-        results = []
-        worker.analysis_ready.connect(lambda r: results.append(r))
-        worker.run()
-        assert len(results) == 1
-        assert "overall_score" in results[0]
-
-    def test_run_emits_status_running_then_completed(self, db_session):
-        from speakup.database.repository import PracticeSessionRepository
-        user = make_user(db_session, "WorkerUser2")
-        word = make_word(db_session, "WorkerWord2")
-        ps = PracticeSessionRepository(db_session).create(user.id, word.id)
-        PracticeSessionRepository(db_session).complete_session(ps.id, 75)
-        db_session.commit()
-
-        worker = AnalysisWorker(
-            session_id=ps.id,
-            transcript=GOOD_TRANSCRIPT,
-            duration_seconds=75,
-        )
-        statuses = []
-        worker.status_changed.connect(statuses.append)
-        worker.run()
-        assert "running"   in statuses
-        assert "completed" in statuses
-
-    def test_run_emits_error_on_bad_session_id(self, db_session):
-        """Non-existent session_id will cause DB persistence to fail → error signal."""
-        worker = AnalysisWorker(
-            session_id=9999,   # not in DB
-            transcript=GOOD_TRANSCRIPT,
-            duration_seconds=75,
-        )
-        errors = []
-        worker.error_occurred.connect(errors.append)
-        worker.run()
-        assert len(errors) == 1
-
-    def test_run_emits_progress_messages(self, db_session):
-        from speakup.database.repository import PracticeSessionRepository
-        user = make_user(db_session, "WorkerUser3")
-        word = make_word(db_session, "WorkerWord3")
-        ps = PracticeSessionRepository(db_session).create(user.id, word.id)
-        PracticeSessionRepository(db_session).complete_session(ps.id, 75)
-        db_session.commit()
-
-        worker = AnalysisWorker(
-            session_id=ps.id,
-            transcript=GOOD_TRANSCRIPT,
-            duration_seconds=75,
-        )
-        messages = []
-        worker.progress_message.connect(messages.append)
-        worker.run()
-        assert len(messages) >= 1
-
-
-# ===========================================================================
-# 16. TranscriptionResultPage — show_analysis() populates the card
-# ===========================================================================
-
-class TestTranscriptionResultPageAnalysis:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.transcription_result_page import TranscriptionResultPage
-        return TranscriptionResultPage()
-
-    def test_show_analysis_reveals_card(self, page):
-        mock_result = {
-            "overall_score": 78.5, "fluency_score": 82.0,
-            "vocabulary_score": 88.0, "grammar_score": 70.0,
-            "confidence_score": 75.0, "filler_word_count": 4,
-            "words_per_minute": 115.0, "total_words": 120,
-            "type_token_ratio": 0.62,
-            "strengths": ["Good pace."],
-            "improvements": ["Reduce fillers."],
-            "suggestions": ["Pause instead of um."],
-            "score_breakdown_text": "Fluency 82 × 25% = 20.5",
-            "confidence_caveat": "Observable speaking indicators only.",
-        }
-        page.show_analysis(mock_result)
-        # Card should now be shown
-        assert page._analysis_card.isVisible() or not page._analysis_card.isHidden()
-
-    def test_show_analysis_sets_overall_chip(self, page):
-        mock_result = {
-            "overall_score": 85.0, "fluency_score": 80.0,
-            "vocabulary_score": 90.0, "grammar_score": 85.0,
-            "confidence_score": 80.0, "filler_word_count": 2,
-            "words_per_minute": 125.0, "total_words": 150,
-            "type_token_ratio": 0.65,
-            "strengths": [], "improvements": [],
-            "suggestions": [], "score_breakdown_text": "",
-            "confidence_caveat": "",
-        }
-        page.show_analysis(mock_result)
-        label_text = page._achip_overall._value_label.text()
-        assert "85" in label_text
-
-    def test_show_analysis_analysis_card_not_initially_visible(self, page):
-        # Before calling show_analysis, the card should be hidden
-        assert not page._analysis_card.isVisible()
-
-    def test_cleanup_cancels_analysis_runner(self, page):
-        page.cleanup()  # should not raise even without an active session
-
-    def test_show_analysis_signal_exists(self, page):
-        assert hasattr(page, "transcription_saved")
-        assert hasattr(page, "transcription_skipped")

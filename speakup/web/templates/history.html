@@ -5,6 +5,18 @@
   <h1>History</h1>
   <p class="muted">Every session you've finished, newest first.</p>
 </header>
+{% if unscored %}
+  <section class="card settings">
+    <h2>⏳ Waiting for feedback</h2>
+    <p class="muted">These recordings are saved but haven't been scored yet.</p>
+    {% for row in unscored %}
+    <div class="setting">
+      <div><strong>{{ row.word }}</strong><small class="muted">{{ (row.completed_at|localtime).strftime('%d %b %Y, %H:%M') if row.completed_at else '' }}</small></div>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('web.processing_page', session_id=row.session_id) }}">Get feedback</a>
+    </div>
+    {% endfor %}
+  </section>
+{% endif %}
 {% if rows %}
   <div class="card table-card">
     <table class="table">
@@ -13,7 +25,7 @@
       {% for row in rows %}
         <tr>
           <td><strong>{{ row.word }}</strong><br><small class="muted">{{ row.category_display }}</small></td>
-          <td>{{ row.completed_at.strftime('%d %b %Y') if row.completed_at else '—' }}</td>
+          <td>{{ (row.completed_at|localtime).strftime('%d %b %Y') if row.completed_at else '—' }}</td>
           <td>{{ row.duration_text }}</td>
           <td class="num"><span class="score-chip band-{{ row.band }}">{{ '%.0f'|format(row.overall_score) if row.overall_score is not none else '—' }}</span></td>
           <td class="num">{{ '%.0f'|format(row.fluency_score) if row.fluency_score is not none else '—' }}</td>

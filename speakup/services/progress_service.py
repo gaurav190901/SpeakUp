@@ -21,6 +21,7 @@ from speakup.database.repository import (
     WordRepository,
     WordUsageRepository,
 )
+from speakup.utils.helpers import local_today, to_local
 
 logger = logging.getLogger(__name__)
 
@@ -265,12 +266,10 @@ class ProgressService:
         if not rows:
             return 0
 
-        today = datetime.now(timezone.utc).date()
+        today = local_today()
         dates = sorted(
             set(
-                r["completed_at"].date()
-                if hasattr(r["completed_at"], "date")
-                else r["completed_at"]
+                to_local(r["completed_at"]).date()
                 for r in rows
                 if r.get("completed_at")
             ),

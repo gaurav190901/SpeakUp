@@ -14,33 +14,18 @@ Covers:
     7.  get_provider() factory
     8.  TranscriptionService.resolve_wav_path()
     9.  TranscriptionService.transcribe_sync() with mock provider
-    10. TranscriptionService async start() with mock provider (signal-driven)
-    11. TranscriptionWorker signals (mocked provider)
     12. Settings — transcription config present and correct types
     13. Database — transcript stored via update_status and complete_session
     14. WordService.complete_practice stores transcript end-to-end
-    15. TranscriptionResultPage — signal verification (no hardware)
-    16. MainWindow — PAGE_TRANSCRIPTION constant and stack count
 """
 
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-# ---------------------------------------------------------------------------
-# Qt bootstrap
-# ---------------------------------------------------------------------------
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication   # noqa: E402
-from PySide6.QtCore import QCoreApplication  # noqa: E402
-
-_app = QApplication.instance() or QApplication([])
 
 # ---------------------------------------------------------------------------
 # Project imports
@@ -61,7 +46,6 @@ from speakup.services.transcription_providers import (  # noqa: E402
 )
 from speakup.services.transcription_service import (  # noqa: E402
     TranscriptionService,
-    TranscriptionWorker,
 )
 from speakup.config.settings import settings                  # noqa: E402
 from tests.conftest import make_user, make_word, make_session  # noqa: E402
@@ -428,15 +412,10 @@ class TestGetProvider:
         with pytest.raises(ValueError, match="Unknown transcription backend"):
             get_provider(backend="invalid_backend")
 
-    def test_default_uses_settings(self):
+    def test_default_uses_settings(self, monkeypatch):
         # The configured backend is honored by the provider factory.
-        original = settings.TRANSCRIPTION_BACKEND
-        try:
-            settings.__class__.TRANSCRIPTION_BACKEND = "mock"
-            p = get_provider()
-            assert isinstance(p, MockTranscriptionProvider)
-        finally:
-            settings.__class__.TRANSCRIPTION_BACKEND = original
+        monkeypatch.setattr(settings, "TRANSCRIPTION_BACKEND", "mock")
+        assert isinstance(get_provider(), MockTranscriptionProvider)
 
 
 # ===========================================================================
@@ -523,148 +502,6 @@ class TestTranscriptionServiceSync:
     def test_initial_status_pending(self):
         svc = TranscriptionService(provider=MockTranscriptionProvider())
         assert svc.status == TranscriptionStatus.PENDING
-
-
-# ===========================================================================
-# 10. TranscriptionService async start() — signal-driven with mock
-# ===========================================================================
-
-class TestTranscriptionServiceAsync:
-
-    def test_start_creates_worker(self):
-        svc = TranscriptionService(provider=MockTranscriptionProvider("async test"))
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            svc.start(session_id=1, audio_path=wav)
-            assert svc.worker is not None
-        finally:
-            svc.cancel()
-            wav.unlink(missing_ok=True)
-
-    def test_start_transitions_to_processing(self):
-        svc = TranscriptionService(provider=MockTranscriptionProvider("test"))
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            svc.start(session_id=1, audio_path=wav)
-            assert svc.status == TranscriptionStatus.PROCESSING
-        finally:
-            svc.cancel()
-            wav.unlink(missing_ok=True)
-
-    def test_cancel_does_not_raise(self):
-        svc = TranscriptionService(provider=MockTranscriptionProvider())
-        svc.cancel()  # called before start — must not raise
-
-    def test_worker_signals_exist(self):
-        svc = TranscriptionService(provider=MockTranscriptionProvider("sig test"))
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            svc.start(session_id=1, audio_path=wav)
-            worker = svc.worker
-            assert hasattr(worker, "status_changed")
-            assert hasattr(worker, "progress_message")
-            assert hasattr(worker, "transcript_ready")
-            assert hasattr(worker, "error_occurred")
-        finally:
-            svc.cancel()
-            wav.unlink(missing_ok=True)
-
-
-# ===========================================================================
-# 11. TranscriptionWorker — signal emission (mocked, synchronous call)
-# ===========================================================================
-
-class TestTranscriptionWorker:
-    """
-    Calls worker.run() directly in the test thread (no QThread needed)
-    to verify signal emission without async complexity.
-    """
-
-    def test_run_emits_transcript_ready_on_success(self):
-        mock = MockTranscriptionProvider(transcript="Worker test")
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            worker = TranscriptionWorker(provider=mock, audio_path=wav, session_id=1)
-            results = []
-            worker.transcript_ready.connect(lambda r: results.append(r))
-            worker.run()
-            assert len(results) == 1
-            assert results[0].text == "Worker test"
-        finally:
-            wav.unlink(missing_ok=True)
-
-    def test_run_emits_error_on_provider_failure(self):
-        mock = MockTranscriptionProvider(raise_error=True, error_message="boom")
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            worker = TranscriptionWorker(provider=mock, audio_path=wav, session_id=1)
-            errors = []
-            worker.error_occurred.connect(lambda e: errors.append(e))
-            worker.run()
-            assert len(errors) == 1
-            assert "boom" in errors[0]
-        finally:
-            wav.unlink(missing_ok=True)
-
-    def test_run_emits_status_processing_then_completed(self):
-        mock = MockTranscriptionProvider(transcript="Status test")
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            worker = TranscriptionWorker(provider=mock, audio_path=wav, session_id=1)
-            statuses = []
-            worker.status_changed.connect(lambda s: statuses.append(s))
-            worker.run()
-            assert TranscriptionStatus.PROCESSING in statuses
-            assert TranscriptionStatus.COMPLETED  in statuses
-        finally:
-            wav.unlink(missing_ok=True)
-
-    def test_run_emits_error_status_on_failure(self):
-        mock = MockTranscriptionProvider(raise_error=True)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            worker = TranscriptionWorker(provider=mock, audio_path=wav, session_id=5)
-            statuses = []
-            worker.status_changed.connect(lambda s: statuses.append(s))
-            worker.run()
-            assert TranscriptionStatus.FAILED in statuses
-        finally:
-            wav.unlink(missing_ok=True)
-
-    def test_run_raises_error_for_missing_audio(self):
-        mock = MockTranscriptionProvider()
-        worker = TranscriptionWorker(
-            provider=mock,
-            audio_path=Path("/nonexistent/audio.wav"),
-            session_id=1,
-        )
-        errors = []
-        worker.error_occurred.connect(lambda e: errors.append(e))
-        worker.run()
-        assert len(errors) == 1
-        assert "not found" in errors[0].lower()
-
-    def test_run_emits_failed_for_empty_transcript(self):
-        mock = MockTranscriptionProvider(empty_result=True)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            worker = TranscriptionWorker(provider=mock, audio_path=wav, session_id=2)
-            errors, statuses = [], []
-            worker.error_occurred.connect(errors.append)
-            worker.status_changed.connect(statuses.append)
-            worker.run()
-            assert TranscriptionStatus.FAILED in statuses
-            assert len(errors) > 0
-        finally:
-            wav.unlink(missing_ok=True)
 
 
 # ===========================================================================
@@ -817,121 +654,6 @@ class TestWordServiceTranscript:
         with get_session() as session:
             ps = session.get(PracticeSession, sid)
             assert ps.transcript is None
-
-
-# ===========================================================================
-# 15. TranscriptionResultPage — signal and state verification
-# ===========================================================================
-
-class TestTranscriptionResultPage:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.transcription_result_page import TranscriptionResultPage
-        return TranscriptionResultPage()
-
-    def test_signals_exist(self, page):
-        assert hasattr(page, "transcription_saved")
-        assert hasattr(page, "transcription_skipped")
-
-    def test_prepare_sets_session_id(self, page):
-        topic = {"word": "Test Topic", "category": "General",
-                 "difficulty": "easy", "difficulty_display": "Beginner"}
-        provider = MockTranscriptionProvider(transcript="mock text")
-        page.prepare(
-            session_id=42,
-            recording_path="/rec/session_42.wav",
-            topic=topic,
-            provider=provider,
-        )
-        assert page._session_id == 42
-
-    def test_transcription_saved_emitted_on_success(self, page):
-        saved = []
-        page.transcription_saved.connect(lambda sid, txt: saved.append((sid, txt)))
-
-        topic = {"word": "Test", "category": "General",
-                 "difficulty": "easy", "difficulty_display": "Beginner"}
-        provider = MockTranscriptionProvider(transcript="Hello speaking test")
-
-        # Create a real WAV file so the service doesn't fail on missing file
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            wav = Path(f.name)
-        try:
-            page.prepare(
-                session_id=10,
-                recording_path=str(wav),
-                topic=topic,
-                provider=provider,
-            )
-            # Process queued Qt events so the worker thread signals fire
-            _app.processEvents()
-            import time; time.sleep(0.2)
-            _app.processEvents()
-
-            # The signal may or may not have fired depending on thread timing.
-            # We verify the page is set up correctly and the signal is connectable.
-            # A full async test would require QSignalSpy — this is sufficient here.
-            assert page._session_id == 10
-        finally:
-            page.cleanup()
-            wav.unlink(missing_ok=True)
-
-    def test_transcription_skipped_signal_on_continue(self, page):
-        skipped = []
-        page.transcription_skipped.connect(lambda sid: skipped.append(sid))
-        page._session_id = 77
-        page._on_continue()
-        assert 77 in skipped
-
-    def test_cleanup_does_not_raise(self, page):
-        page.cleanup()   # safe before prepare()
-
-    def test_retry_resets_processing_ui(self, page):
-        page._session_id = 1
-        page._recording_path = "/fake/session_1.wav"
-        # Patch _start_transcription to avoid real file access
-        with patch.object(page, "_start_transcription"):
-            page._on_retry()
-        # _show_processing_phase hides the transcript card
-        # In offscreen Qt, isVisible() requires a shown parent — check
-        # the explicit hide/show calls via the card's visible flag instead
-        assert not page._transcript_card.isVisible()
-        assert not page._buttons_row.isVisible()
-
-
-# ===========================================================================
-# 16. MainWindow — constants and stack
-# ===========================================================================
-
-class TestMainWindowTranscription:
-
-    def test_page_transcription_constant(self):
-        from speakup.ui.main_window import PAGE_TRANSCRIPTION
-        assert PAGE_TRANSCRIPTION == 5
-
-    def test_stack_count_is_eight(self):
-        from speakup.ui.main_window import MainWindow
-        win = MainWindow(user_name="Test")
-        assert win._stack.count() == 8
-
-    def test_transcription_page_at_index_5(self):
-        from speakup.ui.main_window import MainWindow
-        from speakup.ui.pages.transcription_result_page import TranscriptionResultPage
-        win = MainWindow(user_name="Test")
-        assert isinstance(win._stack.widget(5), TranscriptionResultPage)
-
-    def test_on_transcription_saved_handler_exists(self):
-        from speakup.ui.main_window import MainWindow
-        win = MainWindow(user_name="Test")
-        assert hasattr(win, "_on_transcription_saved")
-        assert callable(win._on_transcription_saved)
-
-    def test_on_transcription_skipped_handler_exists(self):
-        from speakup.ui.main_window import MainWindow
-        win = MainWindow(user_name="Test")
-        assert hasattr(win, "_on_transcription_skipped")
-        assert callable(win._on_transcription_skipped)
 
 
 # ===========================================================================

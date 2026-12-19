@@ -1,4 +1,4 @@
-// SpeakUp — small shared behaviours (show-password toggles, dashboard charts).
+// SpeakUp — small shared behaviours (show-password toggles, confirmations, dashboard charts).
 (function () {
   "use strict";
 
@@ -9,6 +9,13 @@
         const input = document.getElementById(id);
         if (input) input.type = box.checked ? "text" : "password";
       });
+    });
+  });
+
+  // Forms that need a yes/no first: data-confirm="question"
+  document.querySelectorAll("form[data-confirm]").forEach((form) => {
+    form.addEventListener("submit", (e) => {
+      if (!window.confirm(form.dataset.confirm)) e.preventDefault();
     });
   });
 

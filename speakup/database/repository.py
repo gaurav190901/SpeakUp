@@ -360,6 +360,19 @@ class PracticeSessionRepository:
             stmt = stmt.where(PracticeSession.status == status)
         return list(self._session.scalars(stmt))
 
+    def get_unscored_by_user(self, user_id: int) -> list[PracticeSession]:
+        """Completed sessions with a recording but no analysis, newest first."""
+        stmt = (
+            select(PracticeSession)
+            .outerjoin(AnalysisResult, AnalysisResult.session_id == PracticeSession.id)
+            .where(PracticeSession.user_id == user_id)
+            .where(PracticeSession.status == SessionStatus.COMPLETED)
+            .where(PracticeSession.recording_path.is_not(None))
+            .where(AnalysisResult.id.is_(None))
+            .order_by(PracticeSession.completed_at.desc())
+        )
+        return list(self._session.scalars(stmt))
+
     def get_completed_by_user(self, user_id: int) -> list[PracticeSession]:
         return self.get_by_user(user_id, status="completed")
 
@@ -822,7 +835,7 @@ class AnalysisResultRepository:
         self,
         user_id: int,
         since: "datetime | None" = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[dict]:
         """
         Return recent sessions joined with their analysis and word info.

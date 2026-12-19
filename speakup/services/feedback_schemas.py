@@ -3,7 +3,7 @@ speakup/services/feedback_schemas.py
 ──────────────────────────────────────
 Dataclasses for the AI Feedback Engine.
 
-No Qt, no DB, no model dependencies — safe to import anywhere.
+No DB, no model dependencies — safe to import anywhere.
 
 Design note
 ───────────

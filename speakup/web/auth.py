@@ -63,7 +63,7 @@ def login_required(view: Callable) -> Callable:
     def wrapped(*args, **kwargs):
         if g.get("user_id") is None:
             if request.path.startswith("/api/"):
-                abort(401)
+                abort(401, description="You've been signed out. Sign in again in another tab.")
             return redirect(url_for("web.landing"))
         return view(*args, **kwargs)
     return wrapped

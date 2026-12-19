@@ -101,7 +101,7 @@
   <div class="card list">
     {% for row in recent %}
       <a class="list-row" href="{{ url_for('web.session_result', session_id=row.session_id) }}">
-        <span class="list-main"><strong>{{ row.word }}</strong><small>{{ row.completed_at.strftime('%d %b %Y, %H:%M') if row.completed_at else '' }} · {{ row.duration_text }}</small></span>
+        <span class="list-main"><strong>{{ row.word }}</strong><small>{{ (row.completed_at|localtime).strftime('%d %b %Y, %H:%M') if row.completed_at else '' }} · {{ row.duration_text }}</small></span>
         <span class="score-chip band-{{ row.band }}">{{ '%.0f'|format(row.overall_score) if row.overall_score is not none else '—' }}</span>
       </a>
     {% endfor %}

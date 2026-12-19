@@ -35,6 +35,7 @@
   data-max-seconds="{{ max_seconds }}"
   data-start-url="{{ url_for('web.api_start', session_id=topic.session_id) }}"
   data-abandon-url="{{ url_for('web.api_abandon', session_id=topic.session_id) }}"
+  data-processing-url="{{ url_for('web.processing_page', session_id=topic.session_id) }}"
   data-upload-url="{{ url_for('web.api_upload', session_id=topic.session_id) }}">
 
   <small class="eyebrow">Your topic</small>
@@ -69,6 +70,8 @@
       </div>
 
       <div class="alert" role="alert" id="rec-error" hidden></div>
+      <p class="note" id="rec-backup" hidden>Your recording is still here. Try the upload again, or
+        <a id="rec-download" href="#" download>save a copy to this computer</a>.</p>
 
       <div class="actions">
         <button class="btn btn-primary btn-lg" id="btn-start" type="button" data-state="idle">🎤 Start recording</button>

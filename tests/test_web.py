@@ -25,6 +25,7 @@ PASSWORD = "GoodPassword123"
 def app(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "TRANSCRIPTION_BACKEND", "mock")
     monkeypatch.setattr(settings, "RECORDINGS_DIR", tmp_path / "recordings")
+    monkeypatch.setattr(processing, "_jobs", {})   # session ids repeat between tests
     processing.reset_transcriber()
     WordService().seed_words_if_empty()
     app = create_app({
@@ -269,6 +270,75 @@ class TestRecordingFlow:
         assert status["stage"] == "error"
         assert "couldn't read that recording" in status["message"]
 
+    def _use_transcriber(self, monkeypatch, **kwargs):
+        from speakup.services.transcription_providers import MockTranscriptionProvider
+        from speakup.services.transcription_service import TranscriptionService
+        service = TranscriptionService(provider=MockTranscriptionProvider(**kwargs))
+        monkeypatch.setattr(processing, "_get_transcriber", lambda: service)
+
+    def test_failed_transcription_can_be_retried(self, client, monkeypatch):
+        self._use_transcriber(monkeypatch, raise_error=True)
+        _signup(client)
+        sid, _ = self._record(client)
+        status = client.get(f"/api/sessions/{sid}/status").get_json()
+        assert status["stage"] == "error"
+        assert status["can_retry"] is True
+        assert b"Waiting for feedback" in client.get("/history").data
+
+        self._use_transcriber(monkeypatch)
+        headers = {"X-CSRF-Token": _csrf(client)}
+        assert client.post(f"/api/sessions/{sid}/retry", headers=headers).status_code == 200
+        assert client.get(f"/api/sessions/{sid}/status").get_json()["stage"] == "done"
+        assert b"mock transcript" in client.get(f"/sessions/{sid}").data
+        assert b"Waiting for feedback" not in client.get("/history").data
+        # Already scored: nothing left to retry
+        assert client.post(f"/api/sessions/{sid}/retry", headers=headers).status_code == 409
+
+    def test_interrupted_recording_survives_restart_and_new_topic(self, client, monkeypatch):
+        """Server stops before the queued job runs; the user then opens Practice."""
+        _signup(client)
+        with monkeypatch.context() as m:
+            m.setattr(processing, "process_recording", lambda *args: None)
+            sid, _ = self._record(client)
+        monkeypatch.setattr(processing, "_jobs", {})
+        client.get("/practice")
+
+        status = client.get(f"/api/sessions/{sid}/status").get_json()
+        assert status["can_retry"] is True
+        client.post(f"/api/sessions/{sid}/retry", headers={"X-CSRF-Token": _csrf(client)})
+        assert client.get(f"/api/sessions/{sid}/status").get_json()["stage"] == "done"
+
+    def test_retry_is_ignored_while_processing(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(processing, "_jobs", {
+            1: processing.JobStatus(processing.TRANSCRIBING, "…")})
+        assert processing.submit(1, tmp_path / "x.wav", background=False) is False
+
+    def test_retry_without_recording_file(self, client, monkeypatch):
+        self._use_transcriber(monkeypatch, raise_error=True)
+        _signup(client)
+        sid, _ = self._record(client)
+        for wav in settings.RECORDINGS_DIR.rglob("*.wav"):
+            wav.unlink()
+        assert client.get(f"/api/sessions/{sid}/status").get_json()["can_retry"] is False
+        res = client.post(f"/api/sessions/{sid}/retry", headers={"X-CSRF-Token": _csrf(client)})
+        assert res.status_code == 409
+
+    def test_retry_keeps_desktop_video(self, client, monkeypatch, tmp_path):
+        from speakup.database.connection import get_session
+        from speakup.database.repository import PracticeSessionRepository
+        _signup(client)
+        client.get("/practice")
+        sid = _current_session_id(client)
+        video = tmp_path / "session.mp4"
+        video.write_bytes(b"video")
+        video.with_suffix(".wav").write_bytes(_wav_bytes())
+        WordService().complete_practice(sid, 60, str(video))
+        client.post(f"/api/sessions/{sid}/retry", headers={"X-CSRF-Token": _csrf(client)})
+        assert client.get(f"/api/sessions/{sid}/status").get_json()["stage"] == "done"
+        assert video.exists()
+        with get_session() as db:
+            assert PracticeSessionRepository(db).get_by_id(sid).recording_path == str(video)
+
     def test_abandon_returns_to_practice(self, client):
         _signup(client)
         client.get("/practice")
@@ -295,6 +365,8 @@ class TestIsolation:
         assert bob.get(f"/sessions/{sid}").status_code == 404
         assert bob.get(f"/api/sessions/{sid}/status").status_code == 404
         token = _csrf(bob)
+        assert bob.post(f"/api/sessions/{sid}/retry",
+                        headers={"X-CSRF-Token": token}).status_code == 404
         assert bob.post(f"/api/sessions/{sid}/abandon",
                         headers={"X-CSRF-Token": token}).status_code == 404
         assert f"/sessions/{sid}".encode() not in bob.get("/history").data
