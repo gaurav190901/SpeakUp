@@ -38,12 +38,6 @@ recordings/
 backups/
 *.mp4
 *.wav
-.speakup_onboarded
-
-# ── PyInstaller build artifacts ──────────────────────────────────────────
-dist/
-build/
-*.spec.bak
 
 # ── pytest / coverage ────────────────────────────────────────────────────
 .pytest_cache/
@@ -67,8 +61,3 @@ Thumbs.db
 # ── Logs ─────────────────────────────────────────────────────────────────
 *.log
 *.log.*
-build_log.txt
-
-# ── Faster-whisper model cache ───────────────────────────────────────────
-models/
-~/.cache/huggingface/
