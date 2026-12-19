@@ -32,7 +32,7 @@ Achievement catalogue
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Optional
 
 from speakup.config.settings import settings
@@ -50,6 +50,7 @@ from speakup.services.gamification_schemas import (
     PersonalBest,
     StreakInfo,
 )
+from speakup.utils.helpers import local_today, to_local
 
 logger = logging.getLogger(__name__)
 
@@ -322,14 +323,12 @@ class GamificationService:
         if not rows:
             return StreakInfo()
 
-        today = datetime.now(timezone.utc).date()
+        today = local_today()
 
         # Collect unique practice dates
         dates: list = sorted(
             set(
-                r["completed_at"].date()
-                if hasattr(r["completed_at"], "date")
-                else r["completed_at"]
+                to_local(r["completed_at"]).date()
                 for r in rows
                 if r.get("completed_at")
             ),
@@ -374,9 +373,7 @@ class GamificationService:
     ) -> DailyGoalProgress:
         """Compute today's goal progress from completed sessions."""
         goal_label, target = _GOAL_DEFS.get(goal_type, ("1 session", 1))
-        today_start = datetime.now(timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
+        today = local_today()
 
         # Fetch today's completed sessions
         from sqlalchemy import select as sa_select  # noqa: PLC0415
@@ -389,11 +386,7 @@ class GamificationService:
         today_sessions  = [
             ps for ps in completed_today
             if ps.completed_at is not None
-            and (
-                ps.completed_at.replace(tzinfo=timezone.utc)
-                if ps.completed_at.tzinfo is None
-                else ps.completed_at
-            ) >= today_start
+            and to_local(ps.completed_at).date() == today
         ]
 
         if goal_type == "sessions":

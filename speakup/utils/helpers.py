@@ -9,7 +9,7 @@ and in tests without side effects.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone, tzinfo
 
 
 # ---------------------------------------------------------------------------
@@ -57,15 +57,36 @@ def format_minutes(seconds: int | float | None, decimal: bool = False) -> str:
     return f"{int(minutes)} min"
 
 
+def _local_tz() -> tzinfo | None:
+    """The computer's time zone (None means "system local" to astimezone)."""
+    return None
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_local(dt: datetime) -> datetime:
+    """Convert a stored timestamp to local time. Naive values are UTC."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(_local_tz())
+
+
+def local_today() -> date:
+    """Today's date where the user is — the day streaks and goals count by."""
+    return to_local(_utc_now()).date()
+
+
 def format_datetime(dt: datetime | None, fmt: str = "%d %b %Y, %H:%M") -> str:
     """
-    Format a datetime for display.
+    Format a stored (UTC) datetime for display in local time.
 
     Returns ``'—'`` when *dt* is None.
     """
     if dt is None:
         return "—"
-    return dt.strftime(fmt)
+    return to_local(dt).strftime(fmt)
 
 
 def relative_time(dt: datetime | None) -> str:

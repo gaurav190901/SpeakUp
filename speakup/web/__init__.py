@@ -16,6 +16,7 @@ from pathlib import Path
 from flask import Flask
 
 from speakup.config.settings import settings
+from speakup.utils.helpers import to_local
 
 
 def _load_secret_key() -> str:
@@ -57,6 +58,7 @@ def create_app(config: dict | None = None) -> Flask:
 
     from speakup.web import auth, views  # noqa: PLC0415
 
+    app.add_template_filter(to_local, "localtime")
     auth.init_app(app)
     app.register_blueprint(views.bp)
     return app
