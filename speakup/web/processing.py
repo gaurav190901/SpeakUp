@@ -2,8 +2,12 @@
 Background processing of uploaded recordings.
 
 Pipeline for one session:
-    browser audio (webm/ogg/mp4/wav) → 16 kHz mono WAV → complete session
-    → transcribe → save transcript → analyse (scores stored in the DB)
+    browser audio (webm/ogg/mp4/wav) → 16 kHz mono WAV → transcribe
+    → save transcript → analyse (scores stored in the DB)
+
+The session is already marked completed when a job is submitted, so a job that
+fails or is interrupted leaves a completed session without scores. Those can
+be submitted again for as long as the recording exists.
 
 Transcription can take a while on a CPU, so jobs run on a single worker
 thread (one at a time, which also keeps the Whisper model loaded once) and
@@ -105,31 +109,23 @@ def reset_transcriber() -> None:
         _transcriber = None
 
 
-def process_recording(session_id: int, upload_path: Path, client_duration: float) -> None:
-    """Run the full pipeline for one uploaded recording (blocking)."""
+def process_recording(session_id: int, recording: Path) -> None:
+    """Transcribe and score one saved recording (blocking).
+
+    Safe to run again after a failure: the audio is never removed until a
+    complete WAV copy exists and the session points at it.
+    """
     from speakup.services.analysis_service import AnalysisService  # noqa: PLC0415
-    from speakup.services.word_service import WordService  # noqa: PLC0415
 
     try:
         _set(session_id, SAVING, "Saving your recording…")
-        wav_path = upload_path.with_suffix(".wav")
         try:
-            duration = convert_to_wav(upload_path, wav_path)
+            wav_path = _prepare_audio(session_id, recording)
         except Exception as exc:
-            logger.exception("Could not decode upload for session %s", session_id)
+            logger.exception("Could not decode recording for session %s", session_id)
             raise RuntimeError(
                 "We couldn't read that recording. Please try recording again."
             ) from exc
-        if wav_path != upload_path:
-            upload_path.unlink(missing_ok=True)
-        if duration <= 0:
-            duration = max(0.0, client_duration)
-
-        WordService().complete_practice(
-            session_id=session_id,
-            duration_seconds=int(round(duration)),
-            recording_path=str(wav_path),
-        )
 
         _set(session_id, TRANSCRIBING,
              "Turning your speech into text… The first time can take a few "
@@ -151,7 +147,7 @@ def process_recording(session_id: int, upload_path: Path, client_duration: float
         AnalysisService().analyse_transcript_object(session_id, result)
 
         _set(session_id, DONE, "Your results are ready!")
-        logger.info("Web session %s processed (%.0fs audio).", session_id, duration)
+        logger.info("Web session %s processed.", session_id)
     except Exception as exc:
         logger.exception("Processing failed for session %s", session_id)
         message = str(exc) if isinstance(exc, RuntimeError) else (
@@ -160,11 +156,46 @@ def process_recording(session_id: int, upload_path: Path, client_duration: float
         _set(session_id, ERROR, message, error=message)
 
 
-def submit(session_id: int, upload_path: Path, client_duration: float,
-           background: bool = True) -> None:
-    """Queue (or, in tests, run immediately) processing for a recording."""
-    _set(session_id, SAVING, "Waiting to start…")
+def _prepare_audio(session_id: int, recording: Path) -> Path:
+    """Return a WAV for *recording*, converting browser audio when needed."""
+    wav_path = recording.with_suffix(".wav")
+    is_desktop_video = recording.suffix.lower() == ".mp4"
+    if is_desktop_video and wav_path.exists():
+        return wav_path      # the desktop app stores the audio next to the video
+
+    # Convert to a temporary name so an interruption can't leave a partial WAV.
+    partial = wav_path.with_suffix(".wav.part")
+    try:
+        duration = convert_to_wav(recording, partial)
+        partial.replace(wav_path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+    if not is_desktop_video:
+        with get_session() as db:
+            PracticeSessionRepository(db).update_status(
+                session_id=session_id,
+                status="completed",
+                duration_seconds=int(round(duration)) if duration > 0 else None,
+                recording_path=str(wav_path),
+            )
+        if wav_path != recording:
+            recording.unlink(missing_ok=True)
+    return wav_path
+
+
+def submit(session_id: int, recording: Path, background: bool = True) -> bool:
+    """Queue (or, in tests, run immediately) processing for a recording.
+
+    Returns False when this session is already queued or being processed.
+    """
+    with _jobs_lock:
+        job = _jobs.get(session_id)
+        if job is not None and job.stage not in (DONE, ERROR):
+            return False
+        _jobs[session_id] = JobStatus(SAVING, "Waiting to start…")
     if background:
-        _executor.submit(process_recording, session_id, upload_path, client_duration)
+        _executor.submit(process_recording, session_id, recording)
     else:
-        process_recording(session_id, upload_path, client_duration)
+        process_recording(session_id, recording)
+    return True

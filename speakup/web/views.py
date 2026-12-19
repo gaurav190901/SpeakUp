@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime
+from pathlib import Path
 
 from flask import (
     Blueprint,
@@ -81,6 +83,16 @@ def _owned_session(session_id: int, statuses: set[str] | None = None):
         if statuses is not None and ps.status not in statuses:
             abort(409, description="This practice session has already finished.")
         return ps.status
+
+
+def _saved_recording(session_id: int) -> Path | None:
+    """The recording of a completed session that has no scores yet, if it exists."""
+    with get_session() as db:
+        ps = PracticeSessionRepository(db).get_by_id(session_id)
+        if ps is None or ps.status != "completed" or ps.analysis_result or not ps.recording_path:
+            return None
+        path = Path(ps.recording_path)
+    return path if path.exists() else None
 
 
 def _topic_for_session(session_id: int) -> dict | None:
@@ -286,16 +298,40 @@ def api_upload(session_id: int):
         client_duration = float(request.form.get("duration", "0") or 0)
     except ValueError:
         client_duration = 0.0
+    if not math.isfinite(client_duration):
+        client_duration = 0.0
 
     target = processing.recording_dir() / f"session_{session_id}{ext}"
     audio.save(target)
+    # Complete the session as soon as the audio is safe on disk: opening Practice
+    # abandons unfinished sessions, which would orphan a queued recording.
+    WordService().complete_practice(
+        session_id=session_id,
+        duration_seconds=int(round(max(0.0, client_duration))),
+        recording_path=str(target),
+    )
     session.pop("practice_session_id", None)
 
     processing.submit(
-        session_id, target, client_duration,
+        session_id, target,
         background=current_app.config["PROCESS_RECORDINGS_IN_BACKGROUND"],
     )
     return jsonify(ok=True, redirect=url_for("web.processing_page", session_id=session_id))
+
+
+@bp.post("/api/sessions/<int:session_id>/retry")
+@login_required
+def api_retry(session_id: int):
+    """Process a saved recording again after a failure or an interrupted run."""
+    _owned_session(session_id)
+    recording = _saved_recording(session_id)
+    if recording is None:
+        abort(409, description="There is no saved recording left to process.")
+    processing.submit(
+        session_id, recording,
+        background=current_app.config["PROCESS_RECORDINGS_IN_BACKGROUND"],
+    )
+    return jsonify(ok=True)
 
 
 @bp.get("/sessions/<int:session_id>/processing")
@@ -318,12 +354,19 @@ def api_status(session_id: int):
         elif status in _OPEN_STATUSES:
             job = processing.JobStatus(processing.ERROR, "This session hasn't been recorded yet.",
                                        error="not_recorded")
+        elif _saved_recording(session_id):
+            job = processing.JobStatus(
+                processing.ERROR,
+                "Your recording is saved, but it hasn't been scored yet.",
+                error="not_processed")
         else:
             job = processing.JobStatus(
                 processing.ERROR,
                 "This recording wasn't processed. Please try another session.",
                 error="not_processed")
     payload = job.to_dict()
+    payload["can_retry"] = (job.stage == processing.ERROR
+                            and _saved_recording(session_id) is not None)
     if job.stage == processing.DONE:
         payload["redirect"] = url_for("web.session_result", session_id=session_id)
     return jsonify(payload)
@@ -350,7 +393,13 @@ def history():
         row["band"] = score_band(row.get("overall_score"))
         row["duration_text"] = format_duration(row.get("duration_seconds") or 0)
         row["category_display"] = category_with_icon(row.get("category"))
-    return render_template("history.html", active="history", rows=rows)
+    with get_session() as db:
+        unscored = [
+            {"session_id": ps.id, "word": ps.word.word, "completed_at": ps.completed_at}
+            for ps in PracticeSessionRepository(db).get_unscored_by_user(g.user_id)
+            if Path(ps.recording_path).exists()
+        ]
+    return render_template("history.html", active="history", rows=rows, unscored=unscored)
 
 
 @bp.route("/settings", methods=["GET", "POST"])
@@ -390,11 +439,14 @@ def settings_page():
 # ---------------------------------------------------------------------------
 
 @bp.app_errorhandler(400)
+@bp.app_errorhandler(401)
 @bp.app_errorhandler(404)
 @bp.app_errorhandler(409)
+@bp.app_errorhandler(413)
 def _error(err):
     if request.path.startswith("/api/"):
         return jsonify(ok=False, error=err.description), err.code
-    titles = {400: "Something went wrong", 404: "Page not found", 409: "Already finished"}
+    titles = {400: "Something went wrong", 404: "Page not found", 409: "Already finished",
+              413: "Recording too large"}
     return render_template("error.html", code=err.code, title=titles.get(err.code, "Error"),
                            message=err.description), err.code

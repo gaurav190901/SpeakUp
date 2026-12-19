@@ -189,7 +189,9 @@ Requires PyInstaller: `pip install pyinstaller`
 - **Runs locally by default.** Nothing leaves your machine unless you set `OPENAI_API_KEY`; then session audio is sent to OpenAI for transcription, and transcripts may be sent for optional AI feedback.
 - Local accounts separate practice data but do not provide cloud sync or password recovery. Anyone with access to the database file can potentially access local data.
 - Data location: when running from source, `speakup.db`, `recordings/` and `speakup.log` live in the project root; the packaged app stores them in `%LOCALAPPDATA%\SpeakUp`.
-- Recordings are saved to `recordings/YYYY/MM/session_<id>.mp4`.
+- Recordings are saved to `recordings/YYYY/MM/session_<id>.mp4` (desktop app) or `.wav` (web app).
+- In the web app, a recording that couldn't be transcribed or scored stays under **History → Waiting for feedback**, where you can try again.
+- SQL logging is off by default. `LOG_SQL=1` turns it on for debugging; values such as emails and transcripts are always hidden.
 - Use **Settings → Data & Privacy** to export, back up the shared local database, delete the selected profile's recordings, or clear that profile's practice data.
 
 ---
@@ -227,7 +229,8 @@ The suite runs fully offline (no camera, microphone, network or model downloads)
 | `test_ai_feedback.py` | Local and LLM feedback |
 | `test_gamification.py` | Streaks, achievements, goals |
 | `test_production_readiness.py` | History, main window, settings |
-| `test_web.py` | Web app: accounts, CSRF, pages, recording pipeline, per-user access |
+| `test_web.py` | Web app: accounts, CSRF, pages, recording pipeline and retries, per-user access |
+| `test_privacy_and_local_time.py` | No personal data in logs; streaks and goals use local days |
 
 ---
 

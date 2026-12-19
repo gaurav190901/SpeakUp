@@ -9,6 +9,8 @@
   const title = document.getElementById("proc-title");
   const message = document.getElementById("proc-message");
   const actions = document.getElementById("proc-actions");
+  const retryBtn = document.getElementById("proc-retry");
+  const workingTitle = title.textContent;
 
   function markSteps(stage) {
     const current = order.indexOf(stage);
@@ -33,6 +35,8 @@
       if (data.stage === "error") {
         root.classList.add("is-error");
         title.textContent = "We couldn't finish this one";
+        retryBtn.hidden = !data.can_retry;
+        retryBtn.disabled = false;
         actions.hidden = false;
         return;
       }
@@ -43,5 +47,29 @@
     setTimeout(poll, 1500);
   }
 
+  async function retry() {
+    retryBtn.disabled = true;
+    try {
+      const res = await fetch(root.dataset.retryUrl, {
+        method: "POST",
+        headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content },
+        credentials: "same-origin",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "That didn't work. Please try again.");
+    } catch (err) {
+      message.textContent = err instanceof TypeError
+        ? "SpeakUp isn't responding. Check that it's still running, then try again."
+        : err.message;
+      retryBtn.disabled = false;
+      return;
+    }
+    root.classList.remove("is-error");
+    title.textContent = workingTitle;
+    actions.hidden = true;
+    poll();
+  }
+
+  retryBtn.addEventListener("click", retry);
   poll();
 })();
