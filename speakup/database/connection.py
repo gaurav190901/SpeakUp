@@ -131,7 +131,8 @@ def create_db_engine(database_url: str | None = None) -> Engine:
     engine = create_engine(
         url,
         connect_args=connect_args,
-        echo=settings.is_development(),  # SQL logging in dev mode
+        echo=settings.LOG_SQL,
+        hide_parameters=True,  # keep personal data out of logs and error messages
     )
 
     if url.startswith("sqlite"):

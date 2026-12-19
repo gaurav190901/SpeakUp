@@ -37,7 +37,6 @@ class Settings:
     # ------------------------------------------------------------------ #
     APP_NAME: str = os.getenv("APP_NAME", "SpeakUp")
     APP_VERSION: str = os.getenv("APP_VERSION", "0.1.0")
-    # The packaged app defaults to production (no SQL query logging).
     APP_ENV: str = os.getenv("APP_ENV", "production" if IS_FROZEN else "development")
 
     # ------------------------------------------------------------------ #
@@ -72,6 +71,9 @@ class Settings:
     #  Logging                                                              #
     # ------------------------------------------------------------------ #
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
+    # Log every SQL statement (for debugging). Values are never included, because
+    # they contain emails, password hashes and transcripts.
+    LOG_SQL: bool = os.getenv("LOG_SQL", "").strip().lower() in ("1", "true", "yes", "on")
     LOG_FILE: str = os.getenv("LOG_FILE", str(APP_DATA_DIR / "speakup.log"))
 
     # ------------------------------------------------------------------ #

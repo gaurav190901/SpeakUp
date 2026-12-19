@@ -6,6 +6,7 @@ Fixtures defined here are available to ALL test files without import.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,10 @@ from sqlalchemy.orm import sessionmaker
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
+
+# Must be set before settings are imported: importing app.py starts file logging,
+# which would otherwise write to the developer's real speakup.log.
+os.environ["LOG_FILE"] = os.devnull
 
 from speakup.database.connection import init_db, reset_engine  # noqa: E402
 from speakup.database.models import PracticeSession, User, Word  # noqa: E402
