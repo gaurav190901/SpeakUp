@@ -15,23 +15,14 @@ Covers:
     8.  GamificationService — full snapshot
     9.  GamificationService — preferences save/load
     10. Settings — gamification config present
-    11. DashboardPage — gamification widgets present
-    12. SettingsPage — functional preference selectors
     13. Edge cases — no sessions, missing data, goal already met
 """
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone, timedelta
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-_app = QApplication.instance() or QApplication([])
 
 from speakup.config.settings import settings                              # noqa: E402
 from speakup.database.repository import (                                 # noqa: E402
@@ -583,89 +574,6 @@ class TestGamificationSettings:
     def test_settings_are_strings(self):
         assert isinstance(settings.GAMIFICATION_DEFAULT_GOAL, str)
         assert isinstance(settings.GAMIFICATION_DEFAULT_DIFFICULTY, str)
-
-
-# ===========================================================================
-# 11. DashboardPage — gamification widgets
-# ===========================================================================
-
-class TestDashboardPageGamification:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.dashboard_page import DashboardPage
-        return DashboardPage()
-
-    def test_streak_label_exists(self, page):
-        assert hasattr(page, "_streak_label")
-
-    def test_pb_label_exists(self, page):
-        assert hasattr(page, "_pb_label")
-
-    def test_goal_bar_exists(self, page):
-        assert hasattr(page, "_goal_bar")
-
-    def test_goal_sublabel_exists(self, page):
-        assert hasattr(page, "_goal_sublabel")
-
-    def test_achievements_container_exists(self, page):
-        assert hasattr(page, "_achievements_container")
-
-    def test_load_gamification_does_not_raise(self, page):
-        page._load_gamification()   # calls with no DB data — must not crash
-
-    def test_load_achievements_empty_state(self, page):
-        page._load_achievements([])   # must show empty state label
-
-    def test_load_achievements_with_data_does_not_crash(self, page):
-        from speakup.services.gamification_schemas import Achievement
-        achievements = [
-            Achievement("a", "First Speech", "D", "🎤", unlocked=True, threshold=1),
-            Achievement("b", "5 Sessions",   "D", "✋", unlocked=False, threshold=5),
-        ]
-        page._load_achievements(achievements)
-
-
-# ===========================================================================
-# 12. SettingsPage — functional selectors
-# ===========================================================================
-
-class TestSettingsPageFunctional:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.settings_page import SettingsPage
-        return SettingsPage(user_id=1, user_name="Test User")
-
-    def test_preferences_saved_signal_exists(self, page):
-        assert hasattr(page, "preferences_saved")
-
-    def test_diff_combo_has_four_options(self, page):
-        assert page._diff_combo.count() == 4
-
-    def test_goal_combo_has_three_options(self, page):
-        assert page._goal_combo.count() == 3
-
-    def test_save_btn_exists(self, page):
-        assert hasattr(page, "_save_btn")
-
-    def test_refresh_does_not_raise(self, page):
-        page.refresh()
-
-    def test_difficulty_options_cover_all_levels(self, page):
-        texts = [page._diff_combo.itemText(i) for i in range(page._diff_combo.count())]
-        combined = " ".join(texts).lower()
-        assert "all" in combined or "default" in combined
-        assert "easy" in combined or "beginner" in combined
-        assert "medium" in combined or "intermediate" in combined
-        assert "hard" in combined or "advanced" in combined
-
-    def test_goal_options_cover_all_types(self, page):
-        texts = [page._goal_combo.itemText(i) for i in range(page._goal_combo.count())]
-        combined = " ".join(texts).lower()
-        assert "session" in combined
-        assert "5" in combined
-        assert "10" in combined
 
 
 # ===========================================================================

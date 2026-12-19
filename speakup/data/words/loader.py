@@ -14,7 +14,6 @@ Usage
 
 from __future__ import annotations
 
-import html
 import json
 import logging
 from functools import lru_cache
@@ -160,14 +159,6 @@ def get_topic_hints(word: str | None) -> list[str]:
             hints = topic.get("hints") or []
             return [str(h) for h in hints if str(h).strip()]
     return []
-
-
-def format_hints_html(hints: list[str]) -> str:
-    """Render hints as a small "Ideas to talk about" bullet list (Qt rich text)."""
-    if not hints:
-        return ""
-    items = "<br>".join(f"&nbsp;&nbsp;•&nbsp; {html.escape(h)}" for h in hints)
-    return f"<b>💡 Ideas to talk about</b><br>{items}"
 
 
 def get_categories() -> list[str]:

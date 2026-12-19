@@ -4,29 +4,17 @@ All configuration is centralised here — import Settings wherever needed.
 """
 
 import os
-import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 # Resolve project root (two levels up from this file: config/ -> speakup/ -> project root)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-IS_FROZEN = getattr(sys, "frozen", False)
-APP_DATA_DIR = (
-    Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "SpeakUp"
-    if IS_FROZEN
-    else PROJECT_ROOT
-)
-_DATABASE_URL_OVERRIDE = os.getenv("DATABASE_URL")
+# Accounts, history, recordings and logs live in the project folder.
+APP_DATA_DIR = PROJECT_ROOT
 
-# Load .env if present (silently ignored when missing). The packaged desktop
-# app has no project root .env, so it reads one from the per-user data folder
-# (%LOCALAPPDATA%\SpeakUp\.env) or from beside SpeakUp.exe.
-_env_paths = [PROJECT_ROOT / ".env"]
-if IS_FROZEN:
-    _env_paths = [APP_DATA_DIR / ".env", Path(sys.executable).resolve().parent / ".env"]
-for _env_path in _env_paths:
-    load_dotenv(dotenv_path=_env_path, override=False)
+# Load .env if present (silently ignored when missing).
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
 
 
 class Settings:
@@ -37,35 +25,21 @@ class Settings:
     # ------------------------------------------------------------------ #
     APP_NAME: str = os.getenv("APP_NAME", "SpeakUp")
     APP_VERSION: str = os.getenv("APP_VERSION", "0.1.0")
-    APP_ENV: str = os.getenv("APP_ENV", "production" if IS_FROZEN else "development")
 
     # ------------------------------------------------------------------ #
     #  Paths                                                                #
     # ------------------------------------------------------------------ #
     PROJECT_ROOT: Path = PROJECT_ROOT
-    IS_FROZEN: bool = IS_FROZEN
     APP_DATA_DIR: Path = APP_DATA_DIR
     DATA_DIR: Path = PROJECT_ROOT / "speakup" / "data"
     RECORDINGS_DIR: Path = APP_DATA_DIR / os.getenv("RECORDINGS_DIR", "recordings")
-    ASSETS_DIR: Path = PROJECT_ROOT / "speakup" / "assets"
+    BACKUPS_DIR: Path = APP_DATA_DIR / "backups"
     WORDS_DIR: Path = PROJECT_ROOT / "speakup" / "data" / "words"
-    DATABASE_PATH: Path | None = (
-        None if _DATABASE_URL_OVERRIDE else APP_DATA_DIR / "speakup.db"
-    )
 
     # ------------------------------------------------------------------ #
     #  Database                                                             #
     # ------------------------------------------------------------------ #
-    DATABASE_URL: str = _DATABASE_URL_OVERRIDE or f"sqlite:///{APP_DATA_DIR / 'speakup.db'}"
-    LEGACY_DATABASE_PATHS: tuple[Path, ...] = (
-        (
-            Path(sys.executable).resolve().parent / "speakup.db",
-            PROJECT_ROOT / "speakup.db",
-            Path(sys.executable).resolve().parent.parent.parent / "speakup.db",
-        )
-        if IS_FROZEN
-        else ()
-    )
+    DATABASE_URL: str = os.getenv("DATABASE_URL") or f"sqlite:///{APP_DATA_DIR / 'speakup.db'}"
 
     # ------------------------------------------------------------------ #
     #  Logging                                                              #
@@ -199,20 +173,10 @@ class Settings:
     #  Test / CI mode                                                       #
     # ------------------------------------------------------------------ #
 
-    # When truthy, the application skips camera, microphone, and model
-    # downloads.  Recording and transcription use mock implementations.
-    # No API keys, camera, or model weights required.
+    # When truthy, transcription returns a fixed mock transcript, so no
+    # API key or model download is needed.
     # Set via environment: SPEAKUP_TEST_MODE=1
     TEST_MODE: bool = os.getenv("SPEAKUP_TEST_MODE", "").lower() in ("1", "true", "yes")
-
-    # ------------------------------------------------------------------ #
-    #  Window Geometry                                                      #
-    # ------------------------------------------------------------------ #
-    WINDOW_MIN_WIDTH: int = 1024
-    WINDOW_MIN_HEIGHT: int = 680
-    WINDOW_DEFAULT_WIDTH: int = 1280
-    WINDOW_DEFAULT_HEIGHT: int = 800
-    SIDEBAR_WIDTH: int = 220
 
     # ------------------------------------------------------------------ #
     #  AI Feedback Engine                                                   #
@@ -251,38 +215,11 @@ class Settings:
         """Return True when LLM feedback can be attempted."""
         return cls.AI_FEEDBACK_BACKEND == "llm" and cls.has_openai_key()
 
-    # ------------------------------------------------------------------ #
-    #  UI Theme colours                                                     #
-    # ------------------------------------------------------------------ #
-    COLOR_BG_DARK: str = "#0F1117"
-    COLOR_BG_CARD: str = "#1A1D27"
-    COLOR_BG_SIDEBAR: str = "#13151F"
-    COLOR_ACCENT: str = "#6C63FF"
-    COLOR_ACCENT_HOVER: str = "#7C73FF"
-    COLOR_TEXT_PRIMARY: str = "#EAEAEA"
-    COLOR_TEXT_SECONDARY: str = "#8B8FA8"
-    COLOR_TEXT_MUTED: str = "#555870"
-    COLOR_SUCCESS: str = "#4CAF50"
-    COLOR_WARNING: str = "#FF9800"
-    COLOR_DANGER: str = "#F44336"
-    COLOR_BORDER: str = "#252837"
-
     @classmethod
     def ensure_directories(cls) -> None:
         """Create required runtime directories if they don't already exist."""
-        directories = [cls.APP_DATA_DIR, cls.RECORDINGS_DIR]
-        if not cls.IS_FROZEN:
-            directories.extend((cls.DATA_DIR, cls.WORDS_DIR))
-        for directory in directories:
+        for directory in (cls.APP_DATA_DIR, cls.RECORDINGS_DIR, cls.DATA_DIR, cls.WORDS_DIR):
             directory.mkdir(parents=True, exist_ok=True)
-
-    @classmethod
-    def is_development(cls) -> bool:
-        return cls.APP_ENV.lower() == "development"
-
-    @classmethod
-    def is_production(cls) -> bool:
-        return cls.APP_ENV.lower() == "production"
 
 
 # Convenience singleton

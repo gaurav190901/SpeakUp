@@ -879,13 +879,6 @@ class TestFriendlyTopics:
         assert get_topic_hints("No Such Topic") == []
         assert get_topic_hints(None) == []
 
-    def test_format_hints_html_escapes(self):
-        from speakup.data.words.loader import format_hints_html
-        out = format_hints_html(["A <b> & C"])
-        assert "Ideas to talk about" in out
-        assert "&lt;b&gt; &amp; C" in out
-        assert format_hints_html([]) == ""
-
     def test_assign_topic_includes_hints(self, db_session):
         user = make_user(db_session)
         make_word(db_session, word="Morning Routines", category="Daily Life",

@@ -3,7 +3,7 @@ speakup/services/transcription_schemas.py
 ──────────────────────────────────────────
 Pure-Python dataclasses and constants for the transcription system.
 
-No Qt, no database, no model dependencies — safe to import anywhere.
+No database, no model dependencies — safe to import anywhere.
 """
 
 from __future__ import annotations

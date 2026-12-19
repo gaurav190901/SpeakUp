@@ -22,25 +22,15 @@ Covers:
     15. FeedbackService — sync analysis with local provider
     16. FeedbackService — build_request helper
     17. FeedbackService — fallback from LLM to local on error
-    18. FeedbackWorker — signal emission (run() called directly)
-    19. SessionResultsPage — show_ai_feedback() populates card
-    20. SessionResultsPage — show_ai_feedback_loading()
 """
 
 from __future__ import annotations
 
 import json
-import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch, PropertyMock
 
 import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-_app = QApplication.instance() or QApplication([])
 
 from speakup.config.settings import settings                       # noqa: E402
 from speakup.services.feedback_schemas import (                    # noqa: E402
@@ -58,7 +48,6 @@ from speakup.services.feedback_providers import (                  # noqa: E402
 )
 from speakup.services.feedback_service import (                    # noqa: E402
     FeedbackService,
-    FeedbackWorker,
 )
 
 
@@ -751,154 +740,3 @@ class TestFeedbackServiceFallback:
         # Fallback should have produced local analysis
         assert result.source == "local"
         assert result.warning is not None
-
-
-# ===========================================================================
-# 18. FeedbackWorker — signal emission
-# ===========================================================================
-
-class TestFeedbackWorkerSignals:
-
-    def test_run_emits_feedback_ready_on_success(self):
-        worker = FeedbackWorker(
-            provider=LocalFeedbackProvider(),
-            request=FULL_REQUEST,
-        )
-        results = []
-        worker.feedback_ready.connect(lambda r: results.append(r))
-        worker.run()
-        assert len(results) == 1
-        assert isinstance(results[0], AIFeedbackResult)
-
-    def test_run_emits_status_running_then_completed(self):
-        worker = FeedbackWorker(
-            provider=LocalFeedbackProvider(),
-            request=FULL_REQUEST,
-        )
-        statuses = []
-        worker.status_changed.connect(statuses.append)
-        worker.run()
-        assert "running"   in statuses
-        assert "completed" in statuses
-
-    def test_run_emits_progress_message(self):
-        worker = FeedbackWorker(
-            provider=LocalFeedbackProvider(),
-            request=FULL_REQUEST,
-        )
-        messages = []
-        worker.progress_message.connect(messages.append)
-        worker.run()
-        assert len(messages) >= 1
-
-    def test_run_does_not_emit_error_on_success(self):
-        worker = FeedbackWorker(
-            provider=LocalFeedbackProvider(),
-            request=FULL_REQUEST,
-        )
-        errors = []
-        worker.error_occurred.connect(errors.append)
-        worker.run()
-        assert errors == []
-
-
-# ===========================================================================
-# 19. SessionResultsPage — show_ai_feedback()
-# ===========================================================================
-
-class TestSessionResultsPageAIFeedback:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.session_results_page import SessionResultsPage
-        p = SessionResultsPage()
-        p.prepare(
-            session_id=1,
-            topic={"word": "Leadership", "category": "Business",
-                   "difficulty_display": "Intermediate"},
-            analysis_result={"overall_score": 75.0, "fluency_score": 72.0,
-                             "vocabulary_score": 80.0, "grammar_score": 74.0,
-                             "confidence_score": 70.0, "words_per_minute": 115.0,
-                             "filler_word_count": 3, "pause_count": 2,
-                             "type_token_ratio": 0.60, "total_words": 100},
-            duration_seconds=75,
-            transcript=GOOD_TRANSCRIPT,
-        )
-        return p
-
-    def test_ai_card_initially_hidden(self, page):
-        assert not page._ai_feedback_card.isVisible()
-
-    def test_show_ai_feedback_reveals_card(self, page):
-        result = AIFeedbackResult(
-            source="local",
-            grammar_corrections=[GrammarCorrection("seen", "saw", "Use past tense.")],
-        )
-        page.show_ai_feedback(result)
-        # Card should now be visible (or at least not hidden)
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_show_ai_feedback_with_empty_result(self, page):
-        """Empty result must not crash — shows 'no issues found' banner."""
-        result = AIFeedbackResult(source="local")
-        page.show_ai_feedback(result)
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_show_ai_feedback_with_error_result(self, page):
-        result = AIFeedbackResult.empty(error="API timeout", source="llm")
-        page.show_ai_feedback(result)
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_show_ai_feedback_loading_reveals_card(self, page):
-        page.show_ai_feedback_loading()
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_show_ai_feedback_with_llm_result(self, page):
-        result = AIFeedbackResult(
-            source="llm",
-            model="gpt-4o-mini",
-            better_sentence_alternatives=["Original: 'good' → Better: 'effective'"],
-            topic_specific_feedback=["Well-structured argument."],
-            personalized_practice_advice=["Try advanced topics."],
-        )
-        page.show_ai_feedback(result)
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_show_ai_feedback_updates_badge_for_local(self, page):
-        result = AIFeedbackResult(source="local", model="local/rule-based")
-        page.show_ai_feedback(result)
-        badge_text = page._ai_source_badge.text()
-        assert "Local" in badge_text or "local" in badge_text.lower()
-
-    def test_show_ai_feedback_signal_exists(self, page):
-        assert hasattr(page, "show_ai_feedback")
-        assert callable(page.show_ai_feedback)
-
-
-# ===========================================================================
-# 20. SessionResultsPage — show_ai_feedback_loading()
-# ===========================================================================
-
-class TestSessionResultsPageLoading:
-
-    @pytest.fixture
-    def page(self):
-        from speakup.ui.pages.session_results_page import SessionResultsPage
-        return SessionResultsPage()
-
-    def test_loading_shows_card(self, page):
-        page.show_ai_feedback_loading()
-        assert not page._ai_feedback_card.isHidden()
-
-    def test_loading_then_result_does_not_crash(self, page):
-        page.show_ai_feedback_loading()
-        result = LocalFeedbackProvider().analyze(FULL_REQUEST)
-        page.show_ai_feedback(result)
-
-    def test_ai_feedback_card_has_correct_object_name(self, page):
-        assert page._ai_feedback_card.objectName() == "AIFeedbackCard"
-
-    def test_build_user_prompt_includes_transcript(self):
-        prompt = _build_user_prompt(FULL_REQUEST)
-        assert "Leadership" in prompt
-        assert str(int(FULL_REQUEST.duration_seconds)) in prompt

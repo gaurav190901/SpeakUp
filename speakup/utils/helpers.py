@@ -1,8 +1,8 @@
 """
 General-purpose helpers for SpeakUp.
 
-Functions here are pure utilities with no dependencies on PySide6 or
-the database layer, so they can be imported freely throughout the app
+Functions here are pure utilities with no dependencies on the
+database layer, so they can be imported freely throughout the app
 and in tests without side effects.
 """
 
@@ -193,28 +193,3 @@ def word_count(text: str | None) -> int:
     if not text:
         return 0
     return len(text.split())
-
-
-# ---------------------------------------------------------------------------
-# Colour utilities (for dynamic UI colouring based on score)
-# ---------------------------------------------------------------------------
-
-def score_colour(score: float | None) -> str:
-    """
-    Return a hex colour string appropriate for the given 0–100 score.
-
-    Uses the Settings theme palette:
-        ≥ 85 → success green
-        ≥ 55 → warning amber
-        < 55 → danger red
-        None → muted grey
-    """
-    from speakup.config.settings import settings  # lazy import
-
-    if score is None:
-        return settings.COLOR_TEXT_MUTED
-    if score >= 85:
-        return settings.COLOR_SUCCESS
-    if score >= 55:
-        return settings.COLOR_WARNING
-    return settings.COLOR_DANGER

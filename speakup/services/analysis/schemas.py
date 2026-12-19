@@ -3,7 +3,7 @@ speakup/services/analysis/schemas.py
 ──────────────────────────────────────
 Pure-Python dataclasses for the analysis pipeline.
 
-No Qt, database, or UI dependencies — safe to import anywhere.
+No database or UI dependencies — safe to import anywhere.
 These are the *internal* transport objects between the analysis modules.
 The final DB persistence uses speakup.models.schemas.AnalysisResultSchema.
 """

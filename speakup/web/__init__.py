@@ -1,9 +1,9 @@
 """
 SpeakUp web application.
 
-A Flask app that serves SpeakUp in the browser on this computer. It reuses
-the same services as the desktop app (topics, transcription, analysis,
-progress, gamification), so both share one database and one set of rules.
+A Flask app that serves SpeakUp in the browser on this computer, on top of the
+services in ``speakup.services`` (topics, transcription, analysis, progress,
+gamification).
 
 Run it with ``python webapp.py``.
 """

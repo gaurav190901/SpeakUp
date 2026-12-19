@@ -56,7 +56,7 @@ class BaseTranscriptionProvider(ABC):
         """
         Transcribe *audio_path* and return a :class:`TranscriptResult`.
 
-        Must be thread-safe — called from a QThread worker.
+        Must be thread-safe — called from a background thread.
         Must raise ``TranscriptionError`` on fatal failure rather than
         returning an error-flagged result, so callers can distinguish
         "no speech" (valid empty result) from "model crashed" (exception).

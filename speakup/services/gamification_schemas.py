@@ -3,7 +3,7 @@ speakup/services/gamification_schemas.py
 ──────────────────────────────────────────
 Pure-Python dataclasses for the gamification system.
 
-No Qt, DB, or UI dependencies — safe to import anywhere.
+No DB, or UI dependencies — safe to import anywhere.
 All values come from real DB data; nothing is fabricated.
 """
 
