@@ -9,6 +9,7 @@ from pathlib import Path
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     flash,
@@ -34,6 +35,7 @@ from speakup.data.words.loader import (
 from speakup.database.connection import get_session
 from speakup.database.repository import PracticeSessionRepository
 from speakup.services.auth_service import AuthenticationService
+from speakup.services.data_service import DataService
 from speakup.services.dashboard_mapper import map_chart_series, map_stat_cards
 from speakup.services.gamification_service import GamificationService
 from speakup.services.progress_service import ProgressService
@@ -431,7 +433,65 @@ def settings_page():
         uses_openai=uses_openai,
         data_dir=str(settings.APP_DATA_DIR),
         version=settings.APP_VERSION,
+        recording_count=len(DataService(g.user_id).recording_files()),
     )
+
+
+@bp.get("/settings/export.<any(csv, json):fmt>")
+@login_required
+def export_sessions(fmt: str):
+    data = DataService(g.user_id)
+    body, mimetype = ((data.export_csv(), "text/csv") if fmt == "csv"
+                      else (data.export_json(), "application/json"))
+    return Response(body, mimetype=mimetype, headers={
+        "Content-Disposition": f'attachment; filename="speakup_sessions.{fmt}"',
+        "Cache-Control": "no-store",
+    })
+
+
+@bp.post("/settings/backup")
+@login_required
+def create_backup():
+    flash(f"Backup saved to {DataService(g.user_id).create_backup()}")
+    return redirect(url_for("web.settings_page"))
+
+
+def _abort_if_processing(data: DataService) -> None:
+    if processing.is_active(data.session_ids()):
+        abort(409, description="A recording is still being processed. "
+                               "Wait for it to finish, then try again.")
+
+
+@bp.post("/settings/delete-recordings")
+@login_required
+def delete_recordings():
+    data = DataService(g.user_id)
+    _abort_if_processing(data)
+    deleted, failed = data.delete_recordings()
+    if failed:
+        flash(f"Deleted {deleted} recordings. {failed} couldn't be deleted because "
+              "they're in use.", "error")
+    else:
+        flash(f"Deleted {deleted} recording{'' if deleted == 1 else 's'}. Your scores were kept.")
+    return redirect(url_for("web.settings_page"))
+
+
+@bp.post("/settings/clear-data")
+@login_required
+def clear_data():
+    if request.form.get("confirm", "").strip().upper() != "DELETE":
+        flash("Nothing was deleted. Type DELETE in the box to confirm.", "error")
+        return redirect(url_for("web.settings_page"))
+    data = DataService(g.user_id)
+    _abort_if_processing(data)
+    if not data.clear_profile():
+        flash("Some recordings are in use, so your history was kept. Close any app "
+              "playing them and try again.", "error")
+        return redirect(url_for("web.settings_page"))
+    for key in ("practice_session_id", "practice_category", "practice_level"):
+        session.pop(key, None)
+    flash("Your practice history, recordings and preferences were deleted.")
+    return redirect(url_for("web.settings_page"))
 
 
 # ---------------------------------------------------------------------------
@@ -446,7 +506,7 @@ def settings_page():
 def _error(err):
     if request.path.startswith("/api/"):
         return jsonify(ok=False, error=err.description), err.code
-    titles = {400: "Something went wrong", 404: "Page not found", 409: "Already finished",
+    titles = {400: "Something went wrong", 404: "Page not found", 409: "That can't be done right now",
               413: "Recording too large"}
     return render_template("error.html", code=err.code, title=titles.get(err.code, "Error"),
                            message=err.description), err.code

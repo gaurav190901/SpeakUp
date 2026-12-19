@@ -835,7 +835,7 @@ class AnalysisResultRepository:
         self,
         user_id: int,
         since: "datetime | None" = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[dict]:
         """
         Return recent sessions joined with their analysis and word info.

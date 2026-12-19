@@ -36,7 +36,21 @@
   <h2>🔒 Data &amp; privacy</h2>
   <div class="setting"><div><strong>Speech-to-text</strong><small class="muted">{{ "Your recording's audio is sent to OpenAI to be transcribed." if uses_openai else 'Transcription runs on this computer. Nothing is uploaded.' }}</small></div><span class="value">{{ 'OpenAI Whisper (online)' if uses_openai else 'On this computer' }}</span></div>
   <div class="setting"><div><strong>Data folder</strong><small class="muted">Your account, history and recordings are saved here.</small></div><span class="value mono">{{ data_dir }}</span></div>
+  <div class="setting"><div><strong>Export sessions</strong><small class="muted">Download your scores and transcripts.</small></div>
+    <div class="actions"><a class="btn btn-outline btn-sm" href="{{ url_for('web.export_sessions', fmt='csv') }}">CSV (Excel)</a>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('web.export_sessions', fmt='json') }}">JSON</a></div></div>
+  <div class="setting"><div><strong>Back up</strong><small class="muted">Saves a copy of the database, with every account on this computer, to the backups folder. Recordings aren't included.</small></div>
+    <form method="post" action="{{ url_for('web.create_backup') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-outline btn-sm" type="submit">Create backup</button></form></div>
+  <div class="setting"><div><strong>Delete recordings</strong><small class="muted">{{ recording_count }} saved. Your scores and transcripts are kept.</small></div>
+    <form method="post" action="{{ url_for('web.delete_recordings') }}" data-confirm="Delete all your recordings? This can't be undone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-danger btn-sm" type="submit"{% if not recording_count %} disabled{% endif %}>Delete recordings</button></form></div>
+  <div class="setting"><div><label for="confirm-clear"><strong>Delete all my practice data</strong></label><small class="muted">Removes your history, recordings and preferences for good. Your account stays, and other accounts aren't affected.</small></div>
+    <form class="danger-form" method="post" action="{{ url_for('web.clear_data') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input id="confirm-clear" name="confirm" type="text" placeholder="Type DELETE" autocomplete="off" required>
+      <button class="btn btn-ghost btn-danger btn-sm" type="submit">Delete everything</button></form></div>
 </section>
 
 <p class="muted small">SpeakUp v{{ version }}</p>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}"></script>{% endblock %}

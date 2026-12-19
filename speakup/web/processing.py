@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Iterable
 
 import numpy as np
 
@@ -65,6 +66,14 @@ def _set(session_id: int, stage: str, message: str, error: str | None = None) ->
 def get_status(session_id: int) -> JobStatus | None:
     with _jobs_lock:
         return _jobs.get(session_id)
+
+
+def is_active(session_ids: Iterable[int]) -> bool:
+    """True while any of these sessions is queued or being processed."""
+    with _jobs_lock:
+        return any(
+            _jobs[sid].stage not in (DONE, ERROR) for sid in session_ids if sid in _jobs
+        )
 
 
 def recording_dir() -> Path:
@@ -161,7 +170,7 @@ def _prepare_audio(session_id: int, recording: Path) -> Path:
     wav_path = recording.with_suffix(".wav")
     is_desktop_video = recording.suffix.lower() == ".mp4"
     if is_desktop_video and wav_path.exists():
-        return wav_path      # the desktop app stores the audio next to the video
+        return wav_path      # the former desktop app stored the audio next to the video
 
     # Convert to a temporary name so an interruption can't leave a partial WAV.
     partial = wav_path.with_suffix(".wav.part")
